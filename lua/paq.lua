@@ -2,6 +2,16 @@
 
 local uv = vim.uv
 
+local function safe_system(cmd, opts, on_exit)
+    opts = opts or {}
+    opts.env = opts.env or uv.os_environ()
+    opts.env.GIT_DIR = nil
+    opts.env.GIT_WORK_TREE = nil
+    opts.env.GIT_INDEX_FILE = nil
+    opts.clear_env = true
+    return vim.system(cmd, opts, on_exit)
+end
+
 ---@class setup_opts
 ---@field path Path
 ---@field opt boolean
@@ -130,7 +140,7 @@ local function get_git_hash(dir)
         end
     end
 
-    local obj = vim.system({ "git", "rev-parse", "HEAD" }, { cwd = dir, text = true }):wait()
+    local obj = safe_system({ "git", "rev-parse", "HEAD" }, { cwd = dir, text = true }):wait()
     if obj.code == 0 then
         return vim.trim(obj.stdout)
     end
@@ -166,7 +176,7 @@ end
 ---@param prev_hash string
 ---@param cur_hash string
 local function log_update_changes(pkg, prev_hash, cur_hash)
-    vim.system(
+    safe_system(
         { "git", "log", "--pretty=format:* %s", ("%s..%s"):format(prev_hash, cur_hash) },
         { cwd = pkg.dir, text = true },
         function(obj)
@@ -271,7 +281,7 @@ local function clone(pkg, counter, build_queue)
         vim.list_extend(args, { "-b", pkg.branch })
     end
     table.insert(args, pkg.dir)
-    vim.system(args, {}, function(obj)
+    safe_system(args, {}, function(obj)
         local ok = obj.code == 0
         if ok then
             pkg.status = Status.CLONED
@@ -289,7 +299,7 @@ end
 ---@param build_queue table
 local function pull(pkg, counter, build_queue)
     local prev_hash = Lock[pkg.name] and Lock[pkg.name].hash or pkg.hash
-    vim.system(
+    safe_system(
         vim.list_extend({ "git", "pull" }, Config.pull_args),
         { cwd = pkg.dir },
         vim.schedule_wrap(function(obj)
@@ -356,7 +366,7 @@ local function run_build(pkg)
         for word in pkg.build:gmatch("%S+") do
             table.insert(args, word)
         end
-        vim.system(
+        safe_system(
             args,
             { cwd = pkg.dir },
             vim.schedule_wrap(
@@ -377,7 +387,7 @@ local function reclone(pkg, _, build_queue)
         vim.list_extend(args, { "-b", pkg.branch })
     end
     table.insert(args, pkg.dir)
-    vim.system(args, {}, vim.schedule_wrap(function(obj)
+    safe_system(args, {}, vim.schedule_wrap(function(obj)
         if obj.code == 0 then
             pkg.status = Status.INSTALLED
             pkg.hash = get_git_hash(pkg.dir)
